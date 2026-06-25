@@ -6,14 +6,20 @@
 回傳統一格式：dict（指標名 -> 值），抓不到的給 None。
 """
 
+import datetime as dt
 import os
 import requests
+import urllib3
 
 import config as C
 
+# 證交所官網 API 偶有 SSL 憑證鏈問題，對它單獨關 verify，順手關掉警告
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-def _get_json(url, params=None):
-    r = requests.get(url, headers=C.HEADERS, params=params, timeout=C.TIMEOUT)
+
+def _get_json(url, params=None, verify=True):
+    r = requests.get(url, headers=C.HEADERS, params=params,
+                     timeout=C.TIMEOUT, verify=verify)
     r.raise_for_status()
     return r.json()
 
@@ -128,25 +134,28 @@ def fetch_tw_foreign_futures():
 
 
 def fetch_tw_institutional():
-    """三大法人買賣金額統計表（市場合計），取外資買賣差額（億元）。"""
+    """三大法人買賣金額（市場合計），取外資買賣差額（換算億元）。
+    證交所官網 BFI82U：回 {stat, fields, data} 格式，date 用今天。"""
     try:
-        rows = _get_json(C.TWSE_BASE + C.TWSE_ENDPOINTS["inst_invest"])
-        if not rows:
+        today = dt.datetime.now().strftime("%Y%m%d")
+        d = _get_json(C.TWSE_BFI82U,
+                      params={"response": "json", "date": today},
+                      verify=False)
+        if d.get("stat") != "OK" or not d.get("data"):
+            print(f"  [!] 三大法人查無資料（stat={d.get('stat')}，可能非交易日或尚未公布）")
             return {"tw_foreign_net_twd": None}
-        # 找單位名稱含「外資」的列，取「買賣差額」。欄位名第一次跑會印出來核對。
-        name_key = next((k for k in rows[0] if "單位" in k or "name" in k.lower()), None)
-        diff_key = next((k for k in rows[0] if "差額" in k or "diff" in k.lower()), None)
-        if not (name_key and diff_key):
-            print(f"  [!] 三大法人欄位待對應：{list(rows[0].keys())}")
-            return {"tw_foreign_net_twd": None}
-        foreign = next((r for r in rows
-                        if "外資" in str(r.get(name_key, ""))
-                        and "陸資" in str(r.get(name_key, ""))), None) \
-            or next((r for r in rows if "外資" in str(r.get(name_key, ""))), None)
-        net = _to_num(foreign.get(diff_key)) if foreign else None
-        # 元 → 億元，方便閱讀
-        net_yi = round(net / 1e8, 2) if net is not None else None
-        return {"tw_foreign_net_twd": net_yi}
+        fields, data = d["fields"], d["data"]
+        i_name = next((i for i, f in enumerate(fields) if "單位" in f), 0)
+        i_diff = next((i for i, f in enumerate(fields) if "差額" in f), len(fields) - 1)
+        # 外資買賣超 = 所有含「外資」的單位列（外資及陸資 + 外資自營商）買賣差額加總
+        total, hit = 0.0, False
+        for row in data:
+            if "外資" in str(row[i_name]):
+                v = _to_num(row[i_diff])
+                if v is not None:
+                    total += v
+                    hit = True
+        return {"tw_foreign_net_twd": round(total / 1e8, 2) if hit else None}
     except Exception as e:
         print(f"  [x] 三大法人失敗：{e}")
         return {"tw_foreign_net_twd": None}
@@ -155,7 +164,7 @@ def fetch_tw_institutional():
 def fetch_tw_margin():
     """融資融券：逐檔加總「融資今日餘額」當作市場融資餘額（散戶槓桿熱度）。"""
     try:
-        rows = _get_json(C.TWSE_BASE + C.TWSE_ENDPOINTS["margin"])
+        rows = _get_json(C.TWSE_BASE + C.TWSE_MARGIN)
         if not rows:
             return {"tw_margin_balance": None}
         bal_key = next((k for k in rows[0] if "融資今日餘額" in k), None)
