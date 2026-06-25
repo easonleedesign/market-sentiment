@@ -8,6 +8,7 @@
 
 import datetime as dt
 import os
+import time
 import requests
 import urllib3
 
@@ -17,11 +18,20 @@ import config as C
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
-def _get_json(url, params=None, verify=True):
-    r = requests.get(url, headers=C.HEADERS, params=params,
-                     timeout=C.TIMEOUT, verify=verify)
-    r.raise_for_status()
-    return r.json()
+def _get_json(url, params=None, verify=True, retries=2):
+    """帶重試：證交所 host 偶發逾時，連線類錯誤退避後重試。"""
+    last = None
+    for attempt in range(retries + 1):
+        try:
+            r = requests.get(url, headers=C.HEADERS, params=params,
+                             timeout=C.TIMEOUT, verify=verify)
+            r.raise_for_status()
+            return r.json()
+        except requests.exceptions.RequestException as e:
+            last = e
+            if attempt < retries:
+                time.sleep(2 * (attempt + 1))   # 2s, 4s 退避
+    raise last
 
 
 def _latest_row(rows, date_field=None):
