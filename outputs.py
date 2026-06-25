@@ -72,10 +72,9 @@ def evaluate_alerts(us, tw):
         elif fg >= t["cnn_fg_extreme_greed"]:
             alerts.append(f"🟩 美股 F&G {fg} → 極度貪婪")
 
-    vix, prev = us.get("vix"), us.get("cnn_fg_prev_close")
-    if vix is not None:
-        if vix > t["vix_high"]:
-            alerts.append(f"🟥 VIX {vix} > {t['vix_high']}")
+    vix = us.get("vix")
+    if vix is not None and vix > t["vix_high"]:
+        alerts.append(f"🟥 VIX {vix} > {t['vix_high']}")
 
     pc = tw.get("tw_pc_oi_ratio")
     if pc is not None:
@@ -101,6 +100,12 @@ def build_message(us, tw, date_str):
     pc = tw.get("tw_pc_oi_ratio")
     pcv = tw.get("tw_pc_vol_ratio")
     lines.append(f"🇹🇼 P/C 未平倉 `{pc}%` ｜ 成交量 `{pcv}%`")
+
+    foi = tw.get("tw_foreign_fut_net_oi")
+    fnet = tw.get("tw_foreign_net_twd")
+    if foi is not None or fnet is not None:
+        side = "淨多" if (foi or 0) > 0 else "淨空"
+        lines.append(f"　外資台指期未平倉 `{foi}` 口（{side}）｜現貨買賣超 `{fnet}` 億")
 
     if alerts:
         lines.append("")
