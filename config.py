@@ -28,11 +28,9 @@ TAIFEX_ENDPOINTS = {
     "inst_futures": "/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate",
 }
 
-TWSE_BASE = "https://openapi.twse.com.tw/v1"
-TWSE_MARGIN = "/exchangeReport/MI_MARGN"   # 融資融券餘額（逐檔個股，可加總）
-# 三大法人買賣金額：OpenAPI 的 /fund/BFI82U 回的不是 JSON，改用證交所官網 endpoint
-# （吃 date 參數、回 fields/data 格式，收盤後即有當日資料）
+# 三大法人買賣金額 & 融資融券：都改走證交所官網 endpoint（吃 date 參數、回 fields/data 格式）
 TWSE_BFI82U = "https://www.twse.com.tw/rwd/zh/fund/BFI82U"
+TWSE_MARGIN_URL = "https://www.twse.com.tw/exchangeReport/MI_MARGN"  # selectType=MS 取信用交易統計彙總
 
 # 外資台指期未平倉：API 的 ContractCode 是中文品名、Item 身份別是「外資及陸資」
 TW_FUT_CONTRACT = "臺股期貨"   # 主臺指期（精確比對以排除小型/微型）
