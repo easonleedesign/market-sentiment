@@ -11,13 +11,8 @@ TIMEOUT = 15  # 秒
 # ────────────────────────────────────────────────────────────
 CNN_FG_URL = "https://production.dataviz.cnn.io/index/fearandgreed/graphdata"
 
-# 用 stooq 抓 VIX / 指數（免金鑰、CSV、CI 友善）
-STOOQ_CSV = "https://stooq.com/q/l/?s={sym}&f=sd2t2ohlcv&h&e=csv"
-US_QUOTES = {
-    "VIX": "^vix",      # 恐慌指數
-    "VVIX": "^vvix",    # VIX 的波動率（可留可拿掉）
-    "SPX": "^spx",      # 大盤，算與 50/200MA 的關係用
-}
+# VIX 直接從 CNN F&G 那包 JSON 取（裡面就有，免再打第二個來源）
+# CNN JSON 的 market_volatility_vix.data 最後一筆 y 就是當前 VIX 值
 
 # 高收益債利差（避險情緒硬指標），需免費 FRED API key；沒填就自動跳過
 FRED_API_KEY = ""  # 可改用環境變數 FRED_API_KEY 覆寫
@@ -35,13 +30,17 @@ TAIFEX_ENDPOINTS = {
 
 TWSE_BASE = "https://openapi.twse.com.tw/v1"
 TWSE_ENDPOINTS = {
-    "inst_invest": "/exchangeReport/BFI82U",   # 三大法人買賣金額統計表  # VERIFY
-    "margin": "/exchangeReport/MI_MARGN",       # 融資融券餘額            # VERIFY
+    "inst_invest": "/fund/BFI82U",              # 三大法人買賣金額統計表（市場合計）
+    "margin": "/exchangeReport/MI_MARGN",       # 融資融券餘額（逐檔個股）
 }
 
-# Put/Call 回傳欄位名（第一次跑會 dump keys，對照後改這裡）            # VERIFY
-PC_FIELD_OI_RATIO = "PutCallRatioOfOI"   # 未平倉量 P/C 比（%）
-PC_FIELD_VOL_RATIO = "PutCallRatioOfTradingVolume"  # 成交量 P/C 比（%）
+# 外資台指期未平倉：用 ContractCode 篩商品、Item 篩身份別
+TW_FUT_CONTRACT = "TX"        # 臺股期貨
+TW_FOREIGN_KEYWORD = "外資"   # Item 身份別關鍵字
+
+# Put/Call 回傳欄位名（已對照實際 API 回應）
+PC_FIELD_OI_RATIO = "PutCallOIRatio%"        # 未平倉量 P/C 比（%）
+PC_FIELD_VOL_RATIO = "PutCallVolumeRatio%"   # 成交量 P/C 比（%）
 PC_FIELD_DATE = "Date"
 
 # ────────────────────────────────────────────────────────────
