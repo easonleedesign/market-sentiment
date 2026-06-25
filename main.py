@@ -23,9 +23,9 @@ def main():
 
     us, tw = fetchers.collect_all()
 
-    outputs.save_to_sheets(us, tw, date_str)
+    prev_us, prev_tw = outputs.save_to_sheets(us, tw, date_str)
 
-    text, has_alert = outputs.build_message(us, tw, date_str)
+    text, has_alert = outputs.build_message(us, tw, date_str, prev_us, prev_tw)
     outputs.push_slack(text, only_on_alert=args.alert_only, has_alert=has_alert)
 
     print("=== 完成 ===")
