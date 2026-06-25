@@ -29,14 +29,14 @@ TAIFEX_ENDPOINTS = {
 }
 
 TWSE_BASE = "https://openapi.twse.com.tw/v1"
-TWSE_ENDPOINTS = {
-    "inst_invest": "/fund/BFI82U",              # 三大法人買賣金額統計表（市場合計）
-    "margin": "/exchangeReport/MI_MARGN",       # 融資融券餘額（逐檔個股）
-}
+TWSE_MARGIN = "/exchangeReport/MI_MARGN"   # 融資融券餘額（逐檔個股，可加總）
+# 三大法人買賣金額：OpenAPI 的 /fund/BFI82U 回的不是 JSON，改用證交所官網 endpoint
+# （吃 date 參數、回 fields/data 格式，收盤後即有當日資料）
+TWSE_BFI82U = "https://www.twse.com.tw/rwd/zh/fund/BFI82U"
 
-# 外資台指期未平倉：用 ContractCode 篩商品、Item 篩身份別
-TW_FUT_CONTRACT = "TX"        # 臺股期貨
-TW_FOREIGN_KEYWORD = "外資"   # Item 身份別關鍵字
+# 外資台指期未平倉：API 的 ContractCode 是中文品名、Item 身份別是「外資及陸資」
+TW_FUT_CONTRACT = "臺股期貨"   # 主臺指期（精確比對以排除小型/微型）
+TW_FOREIGN_KEYWORD = "外資"    # 比對 Item（會對到「外資及陸資」）
 
 # Put/Call 回傳欄位名（已對照實際 API 回應）
 PC_FIELD_OI_RATIO = "PutCallOIRatio%"        # 未平倉量 P/C 比（%）
@@ -44,15 +44,16 @@ PC_FIELD_VOL_RATIO = "PutCallVolumeRatio%"   # 成交量 P/C 比（%）
 PC_FIELD_DATE = "Date"
 
 # ────────────────────────────────────────────────────────────
-# 警示門檻：只有踩到才會在 Slack 標紅，平常只進 Sheets + 一行摘要
+# 警示門檻（順勢 + 中等敏感度）
+# 順勢邏輯：重點在「轉折/動能」而非絕對水位，多數靠日變化偵測
 # ────────────────────────────────────────────────────────────
 THRESHOLDS = {
-    "cnn_fg_extreme_fear": 25,    # F&G <= 25 → 極度恐慌
-    "cnn_fg_extreme_greed": 75,   # F&G >= 75 → 極度貪婪
-    "vix_spike_pct": 15,          # VIX 單日跳升 > 15%
-    "vix_high": 25,               # VIX 絕對值 > 25
-    "tw_pc_oi_high": 100,         # 台指 P/C 未平倉比 > 100% → 偏避險/見底訊號
-    "tw_pc_oi_low": 60,           # < 60% → 偏樂觀/過熱
+    "cnn_fg_extreme_fear": 25,    # F&G <=25：空方動能強，弱勢延續（順勢者別接刀）
+    "cnn_fg_extreme_greed": 75,   # F&G >=75：多頭動能強，順勢做多環境（留意過熱）
+    "cnn_fg_daily_move": 8,       # F&G 單日變動 >=8 → 情緒動能轉向
+    "vix_spike_pct": 15,          # VIX 單日 +15% → 波動率急拉，慎防變盤/趨勢加速
+    "vix_high": 28,               # VIX 絕對值警戒（中等敏感度，比預設略放寬）
+    # 外資台指期未平倉「翻多/翻空」由 sign flip 偵測，是順勢最核心的變盤訊號
 }
 
 # Google Sheets
