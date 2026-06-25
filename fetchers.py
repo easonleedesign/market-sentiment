@@ -6,8 +6,6 @@
 回傳統一格式：dict（指標名 -> 值），抓不到的給 None。
 """
 
-import csv
-import io
 import os
 import requests
 
@@ -29,14 +27,6 @@ def _latest_row(rows, date_field=None):
     return rows[-1]
 
 
-def _pick(row, key, label):
-    """取值；若 key 不存在，印出可用欄位協助你回去改 config 的欄位對應。"""
-    if key in row:
-        return row[key]
-    print(f"  [!] 找不到欄位 '{key}'（{label}）。可用欄位：{list(row.keys())}")
-    return None
-
-
 # ════════════════════════════════════════════════════════════
 # 美股
 # ════════════════════════════════════════════════════════════
@@ -44,37 +34,34 @@ def fetch_cnn_fear_greed():
     try:
         d = _get_json(C.CNN_FG_URL)
         fg = d["fear_and_greed"]
+        # VIX 就在同一包裡：market_volatility_vix.data 最後一筆
+        vix = None
+        vix_data = d.get("market_volatility_vix", {}).get("data", [])
+        if vix_data:
+            vix = round(float(vix_data[-1]["y"]), 2)
         return {
             "cnn_fg_score": round(float(fg["score"]), 1),
             "cnn_fg_rating": fg.get("rating"),
             "cnn_fg_prev_close": round(float(fg.get("previous_close", 0)), 1),
+            "vix": vix,
         }
     except Exception as e:
         print(f"  [x] CNN F&G 失敗：{e}")
-        return {"cnn_fg_score": None, "cnn_fg_rating": None, "cnn_fg_prev_close": None}
+        return {"cnn_fg_score": None, "cnn_fg_rating": None,
+                "cnn_fg_prev_close": None, "vix": None}
 
 
-def _stooq_quote(symbol):
-    """stooq CSV：回傳 (close, prev_close 由呼叫端另算)。這裡只取最新收盤。"""
-    url = C.STOOQ_CSV.format(sym=symbol)
-    r = requests.get(url, headers=C.HEADERS, timeout=C.TIMEOUT)
-    r.raise_for_status()
-    reader = csv.DictReader(io.StringIO(r.text))
-    row = next(reader, None)
-    if not row or row.get("Close") in (None, "N/D", ""):
+def _to_num(x):
+    """把 '1,234' / '12.3%' / '--' 之類轉成 float，失敗回 None。"""
+    if x is None:
         return None
-    return float(row["Close"])
-
-
-def fetch_us_quotes():
-    out = {}
-    for name, sym in C.US_QUOTES.items():
-        try:
-            out[name.lower()] = _stooq_quote(sym)
-        except Exception as e:
-            print(f"  [x] {name} 失敗：{e}")
-            out[name.lower()] = None
-    return out
+    s = str(x).replace(",", "").replace("%", "").strip()
+    if s in ("", "--", "-", "N/A"):
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
 
 
 def fetch_fred_hy_spread():
@@ -103,62 +90,89 @@ def fetch_tw_put_call():
     try:
         rows = _get_json(C.TAIFEX_BASE + C.TAIFEX_ENDPOINTS["put_call_ratio"])
         row = _latest_row(rows, C.PC_FIELD_DATE)
-        oi = _pick(row, C.PC_FIELD_OI_RATIO, "P/C 未平倉比")
-        vol = _pick(row, C.PC_FIELD_VOL_RATIO, "P/C 成交量比")
-        to_f = lambda x: None if x is None else float(str(x).replace("%", "").replace(",", ""))
         return {
-            "tw_pc_oi_ratio": to_f(oi),
-            "tw_pc_vol_ratio": to_f(vol),
+            "tw_pc_oi_ratio": _to_num(row.get(C.PC_FIELD_OI_RATIO)),
+            "tw_pc_vol_ratio": _to_num(row.get(C.PC_FIELD_VOL_RATIO)),
+            "tw_put_oi": _to_num(row.get("PutOI")),
+            "tw_call_oi": _to_num(row.get("CallOI")),
             "tw_pc_date": row.get(C.PC_FIELD_DATE),
         }
     except Exception as e:
         print(f"  [x] 台指 Put/Call 失敗：{e}")
-        return {"tw_pc_oi_ratio": None, "tw_pc_vol_ratio": None, "tw_pc_date": None}
+        return {"tw_pc_oi_ratio": None, "tw_pc_vol_ratio": None,
+                "tw_put_oi": None, "tw_call_oi": None, "tw_pc_date": None}
 
 
 def fetch_tw_foreign_futures():
-    """外資台指期未平倉淨額（口數）。回傳資料量大，這裡只示範取最新一日、外資那筆。"""
+    """外資台指期(TX)未平倉淨額（口數），正值=淨多、負值=淨空。"""
     try:
         rows = _get_json(C.TAIFEX_BASE + C.TAIFEX_ENDPOINTS["inst_futures"])
         if not rows:
             return {"tw_foreign_fut_net_oi": None}
-        # 第一次跑請看印出的欄位，挑出「身分別=外資」「商品=臺股期貨」「未平倉淨額口數」對應 key  # VERIFY
-        print(f"  [i] 外資期貨樣本欄位：{list(rows[0].keys())}")
-        return {"tw_foreign_fut_net_oi": None, "_inst_fut_raw_sample": rows[0]}
+        latest_date = max(r.get("Date", "") for r in rows)
+        # 篩：最新日 + 臺股期貨 + 外資身份別
+        cand = [r for r in rows
+                if r.get("Date") == latest_date
+                and r.get("ContractCode", "").strip() == C.TW_FUT_CONTRACT
+                and C.TW_FOREIGN_KEYWORD in r.get("Item", "")]
+        if not cand:
+            combos = sorted({(r.get("ContractCode"), r.get("Item")) for r in rows
+                             if r.get("Date") == latest_date})
+            print(f"  [!] 沒對到外資 TX，當日 (ContractCode, Item) 組合：{combos}")
+            return {"tw_foreign_fut_net_oi": None}
+        net = _to_num(cand[0].get("OpenInterest(Net)"))
+        return {"tw_foreign_fut_net_oi": net, "tw_fut_date": latest_date}
     except Exception as e:
         print(f"  [x] 外資期貨未平倉失敗：{e}")
         return {"tw_foreign_fut_net_oi": None}
 
 
 def fetch_tw_institutional():
-    """三大法人買賣超（集中市場）。"""
+    """三大法人買賣金額統計表（市場合計），取外資買賣差額（億元）。"""
     try:
         rows = _get_json(C.TWSE_BASE + C.TWSE_ENDPOINTS["inst_invest"])
-        if rows:
-            print(f"  [i] 三大法人樣本欄位：{list(rows[0].keys())}")  # VERIFY 後改成實際取值
-        return {"tw_inst_raw": rows[-1] if rows else None}
+        if not rows:
+            return {"tw_foreign_net_twd": None}
+        # 找單位名稱含「外資」的列，取「買賣差額」。欄位名第一次跑會印出來核對。
+        name_key = next((k for k in rows[0] if "單位" in k or "name" in k.lower()), None)
+        diff_key = next((k for k in rows[0] if "差額" in k or "diff" in k.lower()), None)
+        if not (name_key and diff_key):
+            print(f"  [!] 三大法人欄位待對應：{list(rows[0].keys())}")
+            return {"tw_foreign_net_twd": None}
+        foreign = next((r for r in rows
+                        if "外資" in str(r.get(name_key, ""))
+                        and "陸資" in str(r.get(name_key, ""))), None) \
+            or next((r for r in rows if "外資" in str(r.get(name_key, ""))), None)
+        net = _to_num(foreign.get(diff_key)) if foreign else None
+        # 元 → 億元，方便閱讀
+        net_yi = round(net / 1e8, 2) if net is not None else None
+        return {"tw_foreign_net_twd": net_yi}
     except Exception as e:
         print(f"  [x] 三大法人失敗：{e}")
-        return {"tw_inst_raw": None}
+        return {"tw_foreign_net_twd": None}
 
 
 def fetch_tw_margin():
-    """融資融券餘額。"""
+    """融資融券：逐檔加總「融資今日餘額」當作市場融資餘額（散戶槓桿熱度）。"""
     try:
         rows = _get_json(C.TWSE_BASE + C.TWSE_ENDPOINTS["margin"])
-        if rows:
-            print(f"  [i] 融資融券樣本欄位：{list(rows[0].keys())}")  # VERIFY
-        return {"tw_margin_raw": rows[-1] if rows else None}
+        if not rows:
+            return {"tw_margin_balance": None}
+        bal_key = next((k for k in rows[0] if "融資今日餘額" in k), None)
+        if not bal_key:
+            print(f"  [!] 融資融券欄位待對應：{list(rows[0].keys())}")
+            return {"tw_margin_balance": None}
+        total = sum(_to_num(r.get(bal_key)) or 0 for r in rows)
+        return {"tw_margin_balance": round(total)}
     except Exception as e:
         print(f"  [x] 融資融券失敗：{e}")
-        return {"tw_margin_raw": None}
+        return {"tw_margin_balance": None}
 
 
 def collect_all():
     print("抓取美股指標 ...")
     us = {}
-    us.update(fetch_cnn_fear_greed())
-    us.update(fetch_us_quotes())
+    us.update(fetch_cnn_fear_greed())   # 含 VIX
     us.update(fetch_fred_hy_spread())
 
     print("抓取台股指標 ...")
