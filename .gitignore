@@ -1,0 +1,10 @@
+# 機密：絕對不要 commit
+service_account.json
+*.json.key
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

@@ -1,0 +1,34 @@
+name: market-sentiment
+
+on:
+  schedule:
+    # cron 一律 UTC。台股收盤後資料約 16:00 台北齊 → 08:00 UTC
+    - cron: "0 8 * * 1-5"
+    # 美股收盤後（台灣隔天早上抓前一日）→ 22:30 UTC
+    - cron: "30 22 * * 1-5"
+  workflow_dispatch: {}   # 允許手動觸發
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install -r requirements.txt
+
+      - name: Write Google service account
+        env:
+          GSHEET_SA_JSON: ${{ secrets.GSHEET_SA_JSON }}
+        run: echo "$GSHEET_SA_JSON" > service_account.json
+
+      - name: Run tracker
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          GSHEET_SA_FILE: service_account.json
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}   # 可留空
+        run: python main.py        # 想改成只在警示時推播，加上 --alert-only

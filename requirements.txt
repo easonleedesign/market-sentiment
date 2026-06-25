@@ -1,0 +1,2 @@
+requests>=2.31
+pygsheets>=2.0.6
