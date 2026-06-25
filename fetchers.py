@@ -172,20 +172,29 @@ def fetch_tw_institutional():
 
 
 def fetch_tw_margin():
-    """融資融券：逐檔加總「融資今日餘額」當作市場融資餘額（散戶槓桿熱度）。"""
+    """市場融資餘額（散戶槓桿熱度）：官網 MI_MARGN selectType=MS 的『融資金額(仟元)』今日餘額，換算億元。"""
     try:
-        rows = _get_json(C.TWSE_BASE + C.TWSE_MARGIN)
-        if not rows:
-            return {"tw_margin_balance": None}
-        bal_key = next((k for k in rows[0] if "融資今日餘額" in k), None)
-        if not bal_key:
-            print(f"  [!] 融資融券欄位待對應：{list(rows[0].keys())}")
-            return {"tw_margin_balance": None}
-        total = sum(_to_num(r.get(bal_key)) or 0 for r in rows)
-        return {"tw_margin_balance": round(total)}
+        today = dt.datetime.now().strftime("%Y%m%d")
+        d = _get_json(C.TWSE_MARGIN_URL,
+                      params={"response": "json", "date": today, "selectType": "MS"},
+                      verify=False)
+        if d.get("stat") != "OK":
+            print(f"  [!] 融資融券查無資料（stat={d.get('stat')}，可能非交易日或尚未公布）")
+            return {"tw_margin_balance_yi": None}
+        rows = list(d.get("data") or [])
+        if not rows and d.get("tables"):   # 新版 rwd 可能用 tables 包
+            for tbl in d["tables"]:
+                rows += tbl.get("data", [])
+        margin_row = next((r for r in rows if r and "融資金額" in str(r[0])), None)
+        if not margin_row:
+            print(f"  [!] 融資融券找不到『融資金額』列，rows 樣本：{rows[:3]}")
+            return {"tw_margin_balance_yi": None}
+        bal_qian = _to_num(margin_row[-1])  # 今日餘額（仟元）
+        # 仟元 → 億元（1 億 = 10^5 仟元）
+        return {"tw_margin_balance_yi": round(bal_qian / 1e5, 1) if bal_qian else None}
     except Exception as e:
         print(f"  [x] 融資融券失敗：{e}")
-        return {"tw_margin_balance": None}
+        return {"tw_margin_balance_yi": None}
 
 
 def collect_all():
